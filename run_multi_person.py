@@ -73,7 +73,7 @@ def main():
         BLENDER, "-b", "-t", "6", "--python-exit-code", "1",
         "--python", ROOT / "scripts" / "build_multi_scene.py",
         "--", "--motion", MOTION, "--blend", blend, "--video", render,
-        "--fps", "24", "--scale", "1.0"
+        "--fps", "24", "--scale", "1.0", "--ffmpeg", FFMPEG
     ], log_path=blender_log)
 
     if not blend.is_file():
