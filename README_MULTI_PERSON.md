@@ -102,3 +102,20 @@ This is a validation MVP, **not** full 3D motion capture or scene reconstruction
 - Animation keyframes use Blender's default Bezier interpolation; the script avoids direct legacy `Action.fcurves` traversal.
 - FFmpeg executable can be selected through `FFMPEG_EXE`, which supports portable Essentials builds.
 - The project was statically reviewed for these compatibility changes, but a full Blender 5.3 render must still be tested on your Windows machine.
+
+
+## Troubleshooting: `reconstruction_3d.mp4` is missing
+
+If FFmpeg reports that `output/reconstruction_3d.mp4` does not exist, the failure is
+in the Blender generation stage, not the final stacking stage. This patched version:
+
+- passes `--python-exit-code 1` to Blender so Python exceptions are not silently
+  treated as a successful Blender process;
+- writes Blender output to `output/blender_render.log`;
+- removes any stale MP4 before starting a new render;
+- checks that both the `.blend` project and MP4 render exist before running FFmpeg;
+- prints the Blender log tail if the Blender stage fails.
+
+After running `python run_multi_person.py`, if Blender fails, open
+`output/blender_render.log` and inspect the first Python traceback/error. Do not
+run the composition script until `output/reconstruction_3d.mp4` exists.

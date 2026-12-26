@@ -47,7 +47,13 @@ def screen_point(p, width=9.5, height=5.6):
     return ((p[0]-0.5)*width, 0.0, (0.5-p[1])*height)
 
 def main():
-    a=cli(); data=json.load(open(a.motion,encoding='utf-8'))
+    a=cli()
+    motion_path = __import__('pathlib').Path(a.motion).resolve()
+    blend_path = __import__('pathlib').Path(a.blend).resolve()
+    video_path = __import__('pathlib').Path(a.video).resolve()
+    blend_path.parent.mkdir(parents=True, exist_ok=True)
+    video_path.parent.mkdir(parents=True, exist_ok=True)
+    data=json.load(open(motion_path,encoding='utf-8'))
     bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
     scene=bpy.context.scene
     # Select Eevee using the engine identifier available in this Blender build.
@@ -103,9 +109,26 @@ def main():
                     rig['head'].location=nose+Vector((0,0,0.10)); rig['head'].keyframe_insert('location',frame=frame_num)
     # Keyframes use Blender's default Bezier interpolation. Avoid direct Action.fcurves
     # traversal so this script remains compatible with newer layered Action APIs.
-    scene.frame_set(1); scene.render.filepath=a.video
-    bpy.ops.wm.save_as_mainfile(filepath=a.blend)
+    scene.frame_set(1)
+    scene.render.filepath = str(video_path)
+    scene.render.use_file_extension = True
+    # Explicit H.264/MP4 output settings for Blender's FFmpeg video writer.
+    scene.render.image_settings.file_format = 'FFMPEG'
+    scene.render.ffmpeg.format = 'MPEG4'
+    scene.render.ffmpeg.codec = 'H264'
+    scene.render.ffmpeg.constant_rate_factor = 'MEDIUM'
+    scene.render.ffmpeg.ffmpeg_preset = 'GOOD'
+
+    # Save the editable scene before rendering so it remains available even
+    # if rendering fails. Save again after rendering to preserve final settings.
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
+    print(f'Rendering {scene.frame_end} frames to: {video_path}', flush=True)
     bpy.ops.render.render(animation=True)
-    print(f'Built {len(ids)} color-coded character tracks; saved {a.blend}')
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
+
+    if not video_path.is_file() or video_path.stat().st_size == 0:
+        raise RuntimeError(f'Blender render did not create a valid MP4: {video_path}')
+    print(f'Built {len(ids)} color-coded character tracks; saved {blend_path}', flush=True)
+    print(f'Render saved: {video_path} ({video_path.stat().st_size} bytes)', flush=True)
 
 if __name__=='__main__': main()
