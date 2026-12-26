@@ -1,74 +1,104 @@
-# Video2Blender AI — Multi-person MVP
+# Video2Blender AI — Multi-person MVP (Blender 5.3 / FFmpeg 9.1)
 
-This version replaces the original single-person MediaPipe path with **YOLO11n-Pose + ByteTrack**. It detects multiple people, tracks persistent IDs, extracts COCO-17 pose landmarks, assigns a stable distinct color per track ID, and creates one independently animated procedural mannequin per identity in Blender.
+This MVP detects and tracks multiple people, extracts 2D body landmarks, assigns a stable color to each tracker ID, and creates one independent procedural mannequin per track in Blender. It stacks the original video above the 3D render, matching the example layout.
 
-The final composition follows the supplied examples: **original live-action video on top, 3D reconstruction on the bottom**.
+## Your installed software
 
-## What this MVP does
+- **Blender 5.3:** supported by this package's compatibility selection for the available Eevee engine. Set `BLENDER_EXE` if `blender` is not on PATH.
+- **FFmpeg 9.1 Essentials:** suitable. Add its `bin` folder to PATH, or set `FFMPEG_EXE` to the full path of `ffmpeg.exe`.
+- **GPU:** RTX 5060 8GB. Use a CUDA-enabled PyTorch build with Blackwell (`sm_120`) support. A current PyTorch CUDA 12.8-or-newer wheel is a suitable starting point; use the official PyTorch installation selector if a newer wheel is available.
+- **Python:** Python 3.11 64-bit is recommended for this MVP.
 
-- Multi-person detection and pose estimation in one model (`yolo11n-pose.pt`).
-- ByteTrack identity tracking (`bytetrack.yaml`).
-- Stable palette assignment by track ID (not by frame detection order).
-- One separate colored mannequin per tracked person.
-- Blender project saved before rendering.
-- Split-screen/stacked MP4 composition with the source audio retained.
+## Windows setup
 
-## Important limitations
+Open PowerShell in the extracted `Video2Blender_AI` folder.
 
-This is a **multi-person tracking and 2D-pose-to-3D blockout MVP**, not full scene reconstruction. YOLO pose gives 2D image-space joints; it does not recover true 3D body shape, reliable depth, foot contact, object interaction, or a camera solve. The Blender scene is a neutral gray stage, and mannequins are screen-space approximations. Track IDs can change after long occlusions or when people leave and re-enter. Color remains stable for a given tracker ID; re-identification across long disappearances is a later upgrade.
+### 1. Create environment
 
-## Requirements
-
-- Windows 10/11 or Linux
-- Python 3.10 or 3.11
-- Blender 4.5 LTS installed
-- FFmpeg installed and available on PATH
-- NVIDIA driver/CUDA-compatible PyTorch for GPU inference (Ultralytics will use CUDA when available)
-
-Install Python dependencies:
-
-```bash
-python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-# Linux: source .venv/bin/activate
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements_multi_person.txt
 ```
 
-The first run downloads `yolo11n-pose.pt` automatically. After weights are cached locally, inference can run offline. If you want to guarantee local-only execution, download the weights once, then set `YOLO_POSE_MODEL` to the local `.pt` path and disconnect from the network.
+### 2. Install CUDA-enabled PyTorch
 
-## Run
+For an RTX 5060, install a current CUDA-enabled PyTorch wheel that supports Blackwell. For example, the CUDA 12.8 wheel index is:
 
-1. Put the **original live-action video** at `input/source.mp4`.
-2. Make sure `blender` and `ffmpeg` are on PATH. If Blender is not, set `BLENDER_EXE` to its executable path.
-3. Run:
+```powershell
+python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
 
-```bash
+Verify CUDA is visible:
+
+```powershell
+python -c "import torch; print('torch',torch.__version__,'cuda',torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU fallback')"
+```
+
+If this reports `False`, resolve the PyTorch/CUDA installation before running detection; otherwise Ultralytics will run on CPU and be much slower.
+
+### 3. Install project dependencies
+
+```powershell
+python -m pip install -r requirements_multi_person.txt
+```
+
+### 4. Configure Blender and FFmpeg
+
+If both executables are already on PATH, no extra configuration is needed. Otherwise set the paths for the current PowerShell session (edit these examples to match your installation):
+
+```powershell
+$env:BLENDER_EXE = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+$env:FFMPEG_EXE = "C:\ffmpeg\bin\ffmpeg.exe"
+```
+
+For FFmpeg Essentials, point to the `ffmpeg.exe` inside its extracted `bin` folder. Confirm both tools:
+
+```powershell
+& $env:BLENDER_EXE --version
+& $env:FFMPEG_EXE -version
+```
+
+### 5. Add the source video and run
+
+Copy the **original live-action-only video** to `input\source.mp4`, then run:
+
+```powershell
 python run_multi_person.py
 ```
 
-Outputs:
+First run downloads `yolo11n-pose.pt`; after the weights are cached, inference can be performed offline. For fully offline operation, set `YOLO_POSE_MODEL` to the local weights path:
 
-- `output/Video2Blender_MultiPerson.blend`
-- `output/reconstruction_3d.mp4`
-- `output/final_stacked.mp4`
-- `motion_data/multi_person_tracks.json`
+```powershell
+$env:YOLO_POSE_MODEL = ".\models\yolo11n-pose.pt"
+```
 
-## Hardware profile: RTX 5060 8GB / 32GB RAM
+## Outputs
 
-- Start with `yolo11n-pose.pt`, image size 640 and 12 inference samples/sec.
-- Keep inference and Blender rendering sequential; do not load multiple large models at once.
-- For faster previews, change Blender `--scale 1.0` to `--scale 0.5` in `run_multi_person.py`.
-- For more accurate motion, increase `--sample-fps` to 24 after confirming VRAM and throughput.
-- For crowded scenes, test `yolo11s-pose.pt` only if the nano model misses people and VRAM permits.
+- `output\Video2Blender_MultiPerson.blend`
+- `output\reconstruction_3d.mp4`
+- `output\final_stacked.mp4`
+- `motion_data\multi_person_tracks.json`
 
-## Next engineering milestones
+## What this MVP actually reconstructs
 
-1. Persistent re-identification for IDs across long occlusions (appearance embeddings + tracker reconciliation).
-2. Temporal interpolation and confidence-aware pose smoothing.
-3. 3D pose lifting and IK retargeting, including foot/hand contacts.
-4. Camera calibration/solve and depth-aware placement.
-5. SAM 2 masks and environment/object reconstruction.
-6. Shot segmentation and per-shot scene/camera generation.
+- YOLO11n-Pose detects people and estimates COCO-17 **2D** body landmarks.
+- ByteTrack assigns frame-to-frame track IDs; each ID gets a stable palette color while that ID remains active.
+- Blender creates separate color-coded procedural mannequin parts for each tracked person and animates them from normalized image-space joints.
+- The original video is stacked above the Blender render, with original audio retained.
 
-Do not treat the current gray-stage render as a final reconstruction; use it to validate multi-person detection, identity continuity, color assignment and Blender export first.
+This is a validation MVP, **not** full 3D motion capture or scene reconstruction. It does not yet recover accurate body depth, realistic anatomy, occluded joints, hand articulation, foot contacts, object interactions, camera motion, or a detailed matching environment. ByteTrack IDs can change after long occlusions or exits/re-entries; stable color follows the tracker ID, not guaranteed real-world identity.
+
+## RTX 5060 / 8GB starting settings
+
+- `yolo11n-pose.pt`, image size 640, inference sampling 12 FPS.
+- Run inference before Blender rendering; do not load all future models simultaneously.
+- Keep Blender preview scale at 0.5 initially; increase only after validating memory and render time.
+- If GPU memory is tight, reduce `--imgsz` to 512 or use CPU for detection (slower).
+
+## Known compatibility notes
+
+- Blender engine selection checks the engine identifiers exposed by the installed build rather than assuming a single Eevee enum name.
+- Animation keyframes use Blender's default Bezier interpolation; the script avoids direct legacy `Action.fcurves` traversal.
+- FFmpeg executable can be selected through `FFMPEG_EXE`, which supports portable Essentials builds.
+- The project was statically reviewed for these compatibility changes, but a full Blender 5.3 render must still be tested on your Windows machine.

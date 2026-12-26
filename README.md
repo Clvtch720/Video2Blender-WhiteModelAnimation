@@ -17,7 +17,7 @@ The uploaded reference clip is already a split-screen example. Put the actual le
 
 - Windows 10/11 or Linux
 - Python 3.10 or 3.11 recommended
-- Blender 4.5 LTS installed and available as `blender` on PATH, or set `BLENDER_EXE`
+- Blender 5.3 installed and available as `blender` on PATH, or set `BLENDER_EXE`
 - FFmpeg available on PATH
 
 Install Python dependencies:
