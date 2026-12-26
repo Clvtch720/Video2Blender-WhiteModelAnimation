@@ -49,7 +49,11 @@ def screen_point(p, width=9.5, height=5.6):
 def main():
     a=cli(); data=json.load(open(a.motion,encoding='utf-8'))
     bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
-    scene=bpy.context.scene; scene.render.engine='BLENDER_EEVEE_NEXT'
+    scene=bpy.context.scene
+    # Select Eevee using the engine identifier available in this Blender build.
+    engine_items=bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items
+    engine_ids={item.identifier for item in engine_items}
+    scene.render.engine='BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in engine_ids else ('BLENDER_EEVEE' if 'BLENDER_EEVEE' in engine_ids else 'CYCLES')
     scene.render.resolution_x=int(960*a.scale); scene.render.resolution_y=int(540*a.scale)
     scene.render.resolution_percentage=100; scene.render.fps=a.fps
     scene.render.image_settings.file_format='FFMPEG'; scene.render.ffmpeg.format='MPEG4'; scene.render.ffmpeg.codec='H264'
@@ -97,10 +101,8 @@ def main():
                     nose=Vector(worldpts['nose']); neck=(sh+nose)*0.5
                     set_between(rig['neck'],sh,neck,0.09,frame_num)
                     rig['head'].location=nose+Vector((0,0,0.10)); rig['head'].keyframe_insert('location',frame=frame_num)
-    for obj in bpy.data.objects:
-        if obj.animation_data and obj.animation_data.action:
-            for fc in obj.animation_data.action.fcurves:
-                for kp in fc.keyframe_points: kp.interpolation='BEZIER'
+    # Keyframes use Blender's default Bezier interpolation. Avoid direct Action.fcurves
+    # traversal so this script remains compatible with newer layered Action APIs.
     scene.frame_set(1); scene.render.filepath=a.video
     bpy.ops.wm.save_as_mainfile(filepath=a.blend)
     bpy.ops.render.render(animation=True)

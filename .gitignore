@@ -1,0 +1,70 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python bytecode and test/tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Input media (keep directory structure, not personal/source footage)
+input/*
+!input/.gitkeep
+
+# Model weights and downloaded checkpoints
+models/**
+!models/.gitkeep
+*.pt
+*.pth
+*.onnx
+*.engine
+*.safetensors
+*.ckpt
+
+# Generated motion data and intermediate files
+motion_data/*
+!motion_data/.gitkeep
+*.jsonl
+*.npz
+*.npy
+
+# Rendered output and temporary frames
+output/*
+!output/.gitkeep
+renders/
+temp/
+tmp/
+cache/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# Blender backups and temporary files
+*.blend1
+*.blend2
+*.blend@
+*.bphys
+*.cache
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
