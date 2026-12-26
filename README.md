@@ -57,3 +57,7 @@ The pipeline defaults to 24 FPS and 1920x1080. Blender renders the right panel a
 3. Rigify or custom IK retargeting with foot/hand contacts.
 4. Shot segmentation and per-shot camera / lighting changes.
 5. AI-assisted action classification and procedural secondary motion.
+
+
+### Blender 5.3 rendering compatibility
+The Blender scene is rendered as numbered PNG frames because `scene.render.image_settings.file_format` does not accept `FFMPEG` in this Blender build. The pipeline then uses your configured FFmpeg executable to encode `output/reconstruction_3d.mp4` (H.264). Intermediate frames are kept in `output/reconstruction_frames/`.

@@ -1,7 +1,7 @@
 """Build a simple multi-person, color-coded 3D mannequin scene in Blender.
 Run: blender -b --python build_multi_scene.py -- --motion data.json --blend out.blend --video right.mp4
 """
-import bpy, json, sys, argparse, math
+import bpy, json, sys, argparse, math, subprocess
 from mathutils import Vector
 
 COCO = {
@@ -20,6 +20,7 @@ def cli():
     argv=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
     p=argparse.ArgumentParser(); p.add_argument('--motion',required=True); p.add_argument('--blend',required=True)
     p.add_argument('--video',required=True); p.add_argument('--fps',type=int,default=24)
+    p.add_argument('--ffmpeg', default='ffmpeg', help='Path to FFmpeg executable')
     p.add_argument('--scale',type=float,default=0.5); return p.parse_args(argv)
 
 def mat(name, rgb, rough=0.72):
@@ -62,7 +63,8 @@ def main():
     scene.render.engine='BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in engine_ids else ('BLENDER_EEVEE' if 'BLENDER_EEVEE' in engine_ids else 'CYCLES')
     scene.render.resolution_x=int(960*a.scale); scene.render.resolution_y=int(540*a.scale)
     scene.render.resolution_percentage=100; scene.render.fps=a.fps
-    scene.render.image_settings.file_format='FFMPEG'; scene.render.ffmpeg.format='MPEG4'; scene.render.ffmpeg.codec='H264'
+    # Blender 5.3 image_settings.file_format supports image formats, not FFMPEG.
+    # Render a PNG sequence and encode it with the external FFmpeg executable.
     scene.view_settings.view_transform='AgX'; scene.render.film_transparent=False
     bg=mat('Matte neutral gray environment',(0.43,0.43,0.46)); floor=mat('Gray floor',(0.30,0.30,0.33))
     bpy.ops.mesh.primitive_plane_add(size=200, location=(0,0,-2.95)); bpy.context.object.name='Ground'; bpy.context.object.data.materials.append(floor)
@@ -112,23 +114,53 @@ def main():
     scene.frame_set(1)
     scene.render.filepath = str(video_path)
     scene.render.use_file_extension = True
-    # Explicit H.264/MP4 output settings for Blender's FFmpeg video writer.
-    scene.render.image_settings.file_format = 'FFMPEG'
-    scene.render.ffmpeg.format = 'MPEG4'
-    scene.render.ffmpeg.codec = 'H264'
-    scene.render.ffmpeg.constant_rate_factor = 'MEDIUM'
-    scene.render.ffmpeg.ffmpeg_preset = 'GOOD'
+    # Blender 5.3: render numbered PNG frames, then encode them with FFmpeg.
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.image_settings.color_mode = 'RGBA'
+    frame_dir = video_path.parent / 'reconstruction_frames'
+    frame_dir.mkdir(parents=True, exist_ok=True)
+    # Remove stale frames so a previous, longer render cannot contaminate this output.
+    for old_frame in frame_dir.glob('frame_*.png'):
+        old_frame.unlink()
+    frame_pattern = frame_dir / 'frame_'
+    scene.render.filepath = str(frame_pattern)
+    scene.render.use_file_extension = True
 
     # Save the editable scene before rendering so it remains available even
     # if rendering fails. Save again after rendering to preserve final settings.
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
-    print(f'Rendering {scene.frame_end} frames to: {video_path}', flush=True)
+    print(f'Rendering {scene.frame_end} PNG frames into: {frame_dir}', flush=True)
     bpy.ops.render.render(animation=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
 
+    # Encode the rendered PNG sequence into an H.264 MP4 using the user's FFmpeg.
+    first_frame = frame_dir / 'frame_0001.png'
+    if not first_frame.is_file():
+        raise RuntimeError(
+            f'Blender did not create the expected first frame: {first_frame}. '
+            'Check the Blender render log.'
+        )
+
+    ffmpeg_cmd = [
+        a.ffmpeg, '-y',
+        '-framerate', str(a.fps),
+        '-start_number', '1',
+        '-i', str(frame_dir / 'frame_%04d.png'),
+        '-frames:v', str(scene.frame_end),
+        '-c:v', 'libx264',
+        '-preset', 'medium',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        str(video_path),
+    ]
+    print('Encoding MP4 with FFmpeg: ' + ' '.join(ffmpeg_cmd), flush=True)
+    subprocess.run(ffmpeg_cmd, check=True)
+
     if not video_path.is_file() or video_path.stat().st_size == 0:
-        raise RuntimeError(f'Blender render did not create a valid MP4: {video_path}')
+        raise RuntimeError(f'FFmpeg did not create a valid MP4: {video_path}')
     print(f'Built {len(ids)} color-coded character tracks; saved {blend_path}', flush=True)
+    print(f'PNG frames: {frame_dir}', flush=True)
     print(f'Render saved: {video_path} ({video_path.stat().st_size} bytes)', flush=True)
 
 if __name__=='__main__': main()
