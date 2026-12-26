@@ -1,4 +1,4 @@
-"""Build a simple multi-person, color-coded 3D mannequin scene in Blender.
+"""Build a stylized multi-person, color-coded procedural mannequin scene in Blender.
 Run: blender -b --python build_multi_scene.py -- --motion data.json --blend out.blend --video right.mp4
 """
 import bpy, json, sys, argparse, math, subprocess
@@ -29,19 +29,39 @@ def mat(name, rgb, rough=0.72):
     return m
 
 def segment(name, color_mat, radius=0.075):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.0, depth=1, location=(0,0,0))
-    o=bpy.context.object; o.name=name; o.data.materials.append(color_mat); return o
+    # Rounded capsule-like limb built from a smooth UV sphere, not a hard cylinder.
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=1.0, location=(0,0,0))
+    o=bpy.context.object
+    o.name=name
+    o.data.materials.append(color_mat)
+    for poly in o.data.polygons:
+        poly.use_smooth=True
+    return o
 
 def sphere(name, color_mat, radius=0.10):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=radius, location=(0,0,0))
-    o=bpy.context.object; o.name=name; o.data.materials.append(color_mat); return o
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=radius, location=(0,0,0))
+    o=bpy.context.object; o.name=name; o.data.materials.append(color_mat)
+    for poly in o.data.polygons:
+        poly.use_smooth=True
+    return o
 
-def set_between(obj, a, b, radius_scale, frame):
+def set_between(obj, a, b, radius_scale, frame, depth_scale=1.0):
+    # A stretched sphere gives rounded ends and visually connected body parts.
     a=Vector(a); b=Vector(b); d=b-a
-    obj.location=(a+b)*0.5; obj.rotation_mode='QUATERNION'
-    if d.length>1e-5: obj.rotation_quaternion=d.to_track_quat('Z','Y')
-    obj.scale=(radius_scale,radius_scale,max(d.length,0.015))
-    obj.keyframe_insert('location',frame=frame); obj.keyframe_insert('rotation_quaternion',frame=frame); obj.keyframe_insert('scale',frame=frame)
+    obj.location=(a+b)*0.5
+    obj.rotation_mode='QUATERNION'
+    if d.length>1e-5:
+        obj.rotation_quaternion=d.to_track_quat('Z','Y')
+    obj.scale=(radius_scale, radius_scale*depth_scale, max(d.length*0.5+radius_scale*0.45, radius_scale))
+    obj.keyframe_insert('location',frame=frame)
+    obj.keyframe_insert('rotation_quaternion',frame=frame)
+    obj.keyframe_insert('scale',frame=frame)
+
+def set_ellipsoid(obj, center, scale, frame):
+    obj.location=Vector(center)
+    obj.scale=scale
+    obj.keyframe_insert('location',frame=frame)
+    obj.keyframe_insert('scale',frame=frame)
 
 def screen_point(p, width=9.5, height=5.6):
     # Screen-space reconstruction: normalized image x/y mapped to the camera-facing X/Z plane.
@@ -79,10 +99,25 @@ def main():
     ids=sorted({int(p['track_id']) for fr in data['frames'] for p in fr['people']})
     rigs={}
     for tid in ids:
-        rgb=data['palette_by_track_id'].get(str(tid),[0.8,0.2,0.2]); cm=mat(f'Person_{tid:03d}_Color',rgb)
-        rigs[tid]={'bones':{},'joints':{},'torso':segment(f'Person_{tid}_Torso',cm,0.19), 'neck':segment(f'Person_{tid}_Neck',cm,0.09), 'head':sphere(f'Person_{tid}_Head',cm,0.22)}
-        for b in BONES: rigs[tid]['bones'][b]=segment(f'Person_{tid}_{b[0]}_{b[1]}',cm,0.075)
-        for name in COCO: rigs[tid]['joints'][name]=sphere(f'Person_{tid}_Joint_{name}',cm,0.085)
+        rgb=data['palette_by_track_id'].get(str(tid),[0.8,0.2,0.2])
+        cm=mat(f'Person_{tid:03d}_Color',rgb)
+        rigs[tid]={
+            'bones': {},
+            'torso': segment(f'Person_{tid}_Torso',cm,0.20),
+            'pelvis': sphere(f'Person_{tid}_Pelvis',cm,0.19),
+            'neck': segment(f'Person_{tid}_Neck',cm,0.075),
+            'head': sphere(f'Person_{tid}_Head',cm,0.22),
+            'hands': {
+                'left': sphere(f'Person_{tid}_LeftHand',cm,0.075),
+                'right': sphere(f'Person_{tid}_RightHand',cm,0.075),
+            },
+            'feet': {
+                'left': sphere(f'Person_{tid}_LeftFoot',cm,0.095),
+                'right': sphere(f'Person_{tid}_RightFoot',cm,0.095),
+            },
+        }
+        for b in BONES:
+            rigs[tid]['bones'][b]=segment(f'Person_{tid}_{b[0]}_{b[1]}',cm,0.075)
 
     frames=data['frames']; stride=int(data.get('sample_stride',1)); source_fps=float(data.get('source_fps',a.fps))
     scene.frame_start=1; scene.frame_end=max(1,round(data.get('duration',len(frames)/a.fps)*a.fps))
@@ -95,20 +130,54 @@ def main():
             # Require usable confidence for the major joints; weak points are skipped this sample.
             kp={name:pts[idx] for name,idx in COCO.items() if idx<len(pts) and pts[idx][2]>=0.18}
             worldpts={n:screen_point(v) for n,v in kp.items()}
-            for name,obj in rig['joints'].items():
-                if name in worldpts:
-                    obj.location=worldpts[name]; obj.keyframe_insert('location',frame=frame_num)
+
+            # Estimate shoulder/hip centers and body proportions from visible landmarks.
+            sh = None
+            hp = None
+            if 'left_shoulder' in worldpts and 'right_shoulder' in worldpts:
+                sh=(Vector(worldpts['left_shoulder'])+Vector(worldpts['right_shoulder']))*0.5
+            if 'left_hip' in worldpts and 'right_hip' in worldpts:
+                hp=(Vector(worldpts['left_hip'])+Vector(worldpts['right_hip']))*0.5
+
+            shoulder_width = 0.42
+            if 'left_shoulder' in worldpts and 'right_shoulder' in worldpts:
+                shoulder_width=max(0.22,(Vector(worldpts['left_shoulder'])-Vector(worldpts['right_shoulder'])).length)
+            limb_radius=max(0.055,min(0.13,shoulder_width*0.19))
+            torso_radius=max(0.12,min(0.25,shoulder_width*0.43))
+
+            # Rounded, connected-looking arms and legs.
             for bone,obj in rig['bones'].items():
                 if bone[0] in worldpts and bone[1] in worldpts:
-                    set_between(obj,worldpts[bone[0]],worldpts[bone[1]],0.075,frame_num)
-            if 'left_shoulder' in worldpts and 'right_shoulder' in worldpts and 'left_hip' in worldpts and 'right_hip' in worldpts:
-                sh=(Vector(worldpts['left_shoulder'])+Vector(worldpts['right_shoulder']))*0.5
-                hp=(Vector(worldpts['left_hip'])+Vector(worldpts['right_hip']))*0.5
-                set_between(rig['torso'],hp,sh,0.19,frame_num)
+                    is_leg = 'hip' in bone[0] or 'knee' in bone[0]
+                    r=limb_radius*(1.05 if is_leg else 0.82)
+                    set_between(obj,worldpts[bone[0]],worldpts[bone[1]],r,frame_num,
+                                depth_scale=0.88 if is_leg else 0.78)
+
+            if sh is not None and hp is not None:
+                set_between(rig['torso'],hp,sh,torso_radius,frame_num,depth_scale=0.72)
+                set_ellipsoid(rig['pelvis'],hp,(torso_radius*0.98,torso_radius*0.72,torso_radius*0.72),frame_num)
+
+                # Neck/head are positioned using nose and eye/ear landmarks where possible.
                 if 'nose' in worldpts:
-                    nose=Vector(worldpts['nose']); neck=(sh+nose)*0.5
-                    set_between(rig['neck'],sh,neck,0.09,frame_num)
-                    rig['head'].location=nose+Vector((0,0,0.10)); rig['head'].keyframe_insert('location',frame=frame_num)
+                    nose=Vector(worldpts['nose'])
+                    head_center=nose+Vector((0,0,0.10))
+                    neck_top=(sh+head_center)*0.5
+                    set_between(rig['neck'],sh,neck_top,limb_radius*0.72,frame_num,depth_scale=0.85)
+                    head_radius=max(0.13,min(0.25,shoulder_width*0.36))
+                    set_ellipsoid(rig['head'],head_center,
+                                  (head_radius,head_radius*0.82,head_radius*1.12),frame_num)
+
+            # Hands and feet are small rounded forms, not exposed joint markers.
+            for side in ('left','right'):
+                wrist=f'{side}_wrist'
+                ankle=f'{side}_ankle'
+                if wrist in worldpts:
+                    set_ellipsoid(rig['hands'][side],worldpts[wrist],
+                                  (limb_radius*0.72,limb_radius*0.62,limb_radius*0.72),frame_num)
+                if ankle in worldpts:
+                    foot_pos=Vector(worldpts[ankle])+Vector((0,-0.015,-0.035))
+                    set_ellipsoid(rig['feet'][side],foot_pos,
+                                  (limb_radius*0.85,limb_radius*0.65,limb_radius*0.48),frame_num)
     # Keyframes use Blender's default Bezier interpolation. Avoid direct Action.fcurves
     # traversal so this script remains compatible with newer layered Action APIs.
     scene.frame_set(1)

@@ -123,3 +123,15 @@ run the composition script until `output/reconstruction_3d.mp4` exists.
 
 ### Blender 5.3 rendering compatibility
 The Blender scene is rendered as numbered PNG frames because `scene.render.image_settings.file_format` does not accept `FFMPEG` in this Blender build. The pipeline then uses your configured FFmpeg executable to encode `output/reconstruction_3d.mp4` (H.264). Intermediate frames are kept in `output/reconstruction_frames/`.
+
+
+## Character generator update
+
+The Blender generator now uses smooth, rounded UV-sphere-based body segments with
+proportional torso/pelvis/head shapes, plus small hands and feet. This avoids the
+previous hard-edged cylinder-and-joint-marker appearance. It is still a **stylized
+2.5D pose-driven mannequin**, not a fitted SMPL/SMPL-X body and not true 3D motion
+capture: the pose landmarks are projected onto a camera-facing plane, and monocular
+depth, realistic anatomy, clothing, occlusion recovery, and scene reconstruction
+remain future milestones. Validate this visual update on a short clip before
+increasing render resolution or adding further AI models.
